@@ -5,11 +5,12 @@ from contextlib import asynccontextmanager
 
 import psycopg2
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.auth import get_optional_user, get_optional_username, require_user
 from app.database import close_pool, create_tables, get_cursor
 from app.services.ollama_service import (
     OllamaBadOutput,
@@ -72,7 +73,7 @@ async def lifespan(app: FastAPI):
 # ============================================================
 
 app = FastAPI(
-    title="AI Travel Planner API",
+    title="Trail Craft AI API",
     version="0.1.0",
     lifespan=lifespan
 )
@@ -133,7 +134,7 @@ def _ai_http_error(exc: Exception) -> HTTPException:
 @app.get("/")
 def root():
     return {
-        "message": "AI Travel Planner API is running!"
+        "message": "Trail Craft AI API is running!"
     }
 
 
@@ -174,7 +175,9 @@ def test_ai(request: AIRequest):
 
 @app.post("/trip/plan")
 def create_trip_plan(
-    trip: TripRequest
+    trip: TripRequest,
+    user_id: str | None = Depends(get_optional_user),
+    username: str | None = Depends(get_optional_username),
 ):
 
     # --------------------------------------------------------
@@ -191,62 +194,71 @@ def create_trip_plan(
 
 
     # --------------------------------------------------------
-    # Save trip
+    # Save trip (only for verified signed-in users)
     # --------------------------------------------------------
 
-    try:
-        with get_cursor(commit=True) as cursor:
+    trip_id = None
 
-            cursor.execute(
-                """
-                INSERT INTO trips
-                (
-                    destination,
-                    country,
-                    days,
-                    travelers,
-                    budget,
-                    travel_style,
-                    interests,
-                    plan
-                )
-                VALUES
-                (
-                    %s,
-                    %s,
-                    %s,
-                    %s,
-                    %s,
-                    %s,
-                    %s,
-                    %s
-                )
-                RETURNING id
-                """,
-                (
-                    trip.destination,
-                    trip.country,
-                    trip.days,
-                    trip.travelers,
-                    trip.budget,
-                    trip.travel_style,
-                    ", ".join(
-                        trip.interests
+    if user_id is not None:
+        try:
+            with get_cursor(commit=True) as cursor:
+
+                cursor.execute(
+                    """
+                    INSERT INTO trips
+                    (
+                        user_id,
+                        username,
+                        destination,
+                        country,
+                        days,
+                        travelers,
+                        budget,
+                        travel_style,
+                        interests,
+                        plan
+                    )
+                    VALUES
+                    (
+                        %s,
+                        %s,
+                        %s,
+                        %s,
+                        %s,
+                        %s,
+                        %s,
+                        %s,
+                        %s,
+                        %s
+                    )
+                    RETURNING id
+                    """,
+                    (
+                        user_id,
+                        username,
+                        trip.destination,
+                        trip.country,
+                        trip.days,
+                        trip.travelers,
+                        trip.budget,
+                        trip.travel_style,
+                        ", ".join(
+                            trip.interests
+                        ),
+                        json.dumps(plan),
                     ),
-                    json.dumps(plan),
-                ),
-            )
+                )
 
-            # Must stay inside the with-block: the cursor closes on exit.
-            trip_id = cursor.fetchone()[0]
+                # Must stay inside the with-block: the cursor closes on exit.
+                trip_id = cursor.fetchone()[0]
 
-    except psycopg2.Error as exc:
-        logger.exception("Failed to save trip")
+        except psycopg2.Error as exc:
+            logger.exception("Failed to save trip")
 
-        raise HTTPException(
-            503,
-            "Could not save your trip. The database is unavailable."
-        ) from exc
+            raise HTTPException(
+                503,
+                "Could not save your trip. The database is unavailable."
+            ) from exc
 
 
     # --------------------------------------------------------
@@ -289,7 +301,9 @@ def create_trip_plan(
 
 @app.post("/trip/plan/stream")
 def stream_create_trip_plan(
-    trip: TripRequest
+    trip: TripRequest,
+    user_id: str | None = Depends(get_optional_user),
+    username: str | None = Depends(get_optional_username),
 ):
     def event_generator():
         try:
@@ -302,49 +316,56 @@ def stream_create_trip_plan(
                     plan = payload
                     trip_id = None
 
-                    try:
-                        with get_cursor(commit=True) as cursor:
-                            cursor.execute(
-                                """
-                                INSERT INTO trips
-                                (
-                                    destination,
-                                    country,
-                                    days,
-                                    travelers,
-                                    budget,
-                                    travel_style,
-                                    interests,
-                                    plan
+                    if user_id is not None:
+                        try:
+                            with get_cursor(commit=True) as cursor:
+                                cursor.execute(
+                                    """
+                                    INSERT INTO trips
+                                    (
+                                        user_id,
+                                        username,
+                                        destination,
+                                        country,
+                                        days,
+                                        travelers,
+                                        budget,
+                                        travel_style,
+                                        interests,
+                                        plan
+                                    )
+                                    VALUES
+                                    (
+                                        %s,
+                                        %s,
+                                        %s,
+                                        %s,
+                                        %s,
+                                        %s,
+                                        %s,
+                                        %s,
+                                        %s,
+                                        %s
+                                    )
+                                    RETURNING id
+                                    """,
+                                    (
+                                        user_id,
+                                        username,
+                                        trip.destination,
+                                        trip.country,
+                                        trip.days,
+                                        trip.travelers,
+                                        trip.budget,
+                                        trip.travel_style,
+                                        ", ".join(trip.interests),
+                                        json.dumps(plan),
+                                    ),
                                 )
-                                VALUES
-                                (
-                                    %s,
-                                    %s,
-                                    %s,
-                                    %s,
-                                    %s,
-                                    %s,
-                                    %s,
-                                    %s
-                                )
-                                RETURNING id
-                                """,
-                                (
-                                    trip.destination,
-                                    trip.country,
-                                    trip.days,
-                                    trip.travelers,
-                                    trip.budget,
-                                    trip.travel_style,
-                                    ", ".join(trip.interests),
-                                    json.dumps(plan),
-                                ),
-                            )
-                            trip_id = cursor.fetchone()[0]
+                                trip_id = cursor.fetchone()[0]
 
-                    except psycopg2.Error as exc:
-                        logger.warning("Failed to save streamed trip to database: %s", exc)
+                        except psycopg2.Error as exc:
+                            logger.warning("Failed to save streamed trip to database: %s", exc)
 
                     response_data = {
                         "id": trip_id,
@@ -409,7 +430,7 @@ def weather(
 # ============================================================
 
 @app.get("/trips")
-def get_trips():
+def get_trips(user_id: str = Depends(require_user)):
 
     try:
         with get_cursor() as cursor:
@@ -428,8 +449,10 @@ def get_trips():
                     plan,
                     created_at
                 FROM trips
+                WHERE user_id = %s
                 ORDER BY id DESC
-                """
+                """,
+                (user_id,),
             )
 
             rows = cursor.fetchall()
@@ -495,7 +518,10 @@ def get_trips():
 # ============================================================
 
 @app.delete("/trips/{trip_id}")
-def delete_trip(trip_id: int):
+def delete_trip(
+    trip_id: int,
+    user_id: str = Depends(require_user),
+):
 
     try:
         with get_cursor(commit=True) as cursor:
@@ -503,10 +529,10 @@ def delete_trip(trip_id: int):
             cursor.execute(
                 """
                 DELETE FROM trips
-                WHERE id = %s
+                WHERE id = %s AND user_id = %s
                 RETURNING id
                 """,
-                (trip_id,),
+                (trip_id, user_id),
             )
 
             deleted = cursor.fetchone()

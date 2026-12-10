@@ -1,4 +1,5 @@
 import type { Activity, DayPlan, PartialActivity, PartialDayPlan } from "@/lib/types";
+import SpotlightCard from "./SpotlightCard";
 
 type ItineraryProps = {
     days?: (DayPlan | PartialDayPlan)[];
@@ -19,18 +20,21 @@ function ActivityCard({
     const description = activity?.activity || "Drafting activity...";
 
     return (
-        <div>
-            <p className="mb-3 text-sm font-semibold text-amber-400">
-                {icon} {label}
-            </p>
+        <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-slate-950/75 p-5 transition hover:border-amber-500/40">
+            <div>
+                <p className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-semibold tracking-wider text-amber-300">
+                    <span>{icon}</span>
+                    <span>{label}</span>
+                </p>
 
-            <h5 className="text-xl font-bold text-white">
-                📍 {place}
-            </h5>
+                <h5 className="text-lg font-bold text-white">
+                    📍 {place}
+                </h5>
 
-            <p className="mt-2 leading-6 text-amber-100/80">
-                {description}
-            </p>
+                <p className="mt-2 text-sm leading-6 text-slate-300">
+                    {description}
+                </p>
+            </div>
 
             {activity?.place && (
                 <a
@@ -39,9 +43,9 @@ function ActivityCard({
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-4 inline-block rounded-lg border border-amber-900/40 px-4 py-2 text-sm font-semibold text-amber-400 transition hover:bg-stone-800"
+                    className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-lg border border-white/15 bg-slate-900/80 px-3.5 py-2 text-xs font-semibold text-amber-300 transition hover:border-amber-500/60 hover:bg-amber-500/15"
                 >
-                    🗺️ View on Map
+                    🗺️ View on Map ↗
                 </a>
             )}
         </div>
@@ -53,28 +57,33 @@ export default function Itinerary({
 }: ItineraryProps) {
     return (
         <section className="mt-8">
-
-            <h3 className="mb-6 text-3xl font-bold">
-                🗓️ Your itinerary
-            </h3>
+            <div className="mb-6 flex items-center justify-between">
+                <h3 className="text-3xl font-bold text-white">
+                    🗓️ Your itinerary
+                </h3>
+                <span className="text-xs font-medium uppercase tracking-widest text-amber-300/60">
+                    {(days || []).length} {(days || []).length === 1 ? "Day" : "Days"}
+                </span>
+            </div>
 
             <div className="space-y-6">
                 {(days || []).map((day, idx) => (
-                    <article
+                    <SpotlightCard
                         key={day.day || idx + 1}
-                        className="overflow-hidden rounded-2xl border border-amber-900/40 bg-stone-900"
+                        className="animate-card-rise overflow-hidden rounded-2xl border border-white/15 bg-slate-900/75 backdrop-blur-md"
                     >
-
                         {/* Day Header */}
-                        <div className="border-b border-amber-900/40 bg-stone-950 px-6 py-6">
-                            <h4 className="text-2xl font-bold">
+                        <div className="flex items-center gap-3 border-b border-white/15 bg-slate-950/85 px-6 py-5">
+                            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-sm font-bold text-amber-300">
+                                {String(day.day || idx + 1).padStart(2, "0")}
+                            </span>
+                            <h4 className="text-xl font-bold text-white">
                                 Day {day.day || idx + 1}
                             </h4>
                         </div>
 
                         {/* Activities */}
-                        <div className="grid gap-8 p-6 md:grid-cols-3">
-
+                        <div className="grid gap-5 p-6 md:grid-cols-3">
                             <ActivityCard
                                 activity={day.morning}
                                 label="MORNING"
@@ -92,12 +101,11 @@ export default function Itinerary({
                                 label="EVENING"
                                 icon="🌆"
                             />
-
                         </div>
-                    </article>
+                    </SpotlightCard>
                 ))}
-
             </div>
         </section>
     );
 }
+

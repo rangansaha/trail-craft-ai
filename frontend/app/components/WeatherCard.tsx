@@ -1,6 +1,7 @@
 "use client";
 
 import type { WeatherData } from "@/lib/types";
+import SpotlightCard from "./SpotlightCard";
 
 type WeatherCardProps = {
     weather: WeatherData | { weather: WeatherData };
@@ -56,7 +57,7 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
                     Weather data unavailable
                 </h3>
 
-                <p className="mt-2 text-amber-100/80">
+                <p className="mt-2 text-slate-200">
                     The weather service returned an unexpected response format.
                 </p>
             </section>
@@ -64,7 +65,7 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
     }
 
     return (
-        <section className="mt-6 rounded-2xl border border-amber-900/40 bg-stone-900 p-6">
+        <SpotlightCard className="animate-card-rise mt-6 rounded-2xl border border-white/15 bg-slate-900/75 p-6 backdrop-blur-md">
 
             {/* Header */}
             <div className="mb-6">
@@ -76,7 +77,7 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
                     {getWeatherIcon(current.weather_code)} {data.location}
                 </h3>
 
-                <p className="mt-1 text-amber-200/60">
+                <p className="mt-1 text-slate-300/80">
                     {data.country}
                 </p>
             </div>
@@ -84,8 +85,8 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
             {/* Current Weather */}
             <div className="grid gap-4 md:grid-cols-4">
 
-                <div className="rounded-xl bg-stone-950 p-4">
-                    <p className="text-sm text-amber-200/60">
+                <div className="rounded-xl bg-slate-950/85 p-4">
+                    <p className="text-sm text-slate-300/80">
                         Current
                     </p>
 
@@ -93,14 +94,14 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
                         {current.temperature_2m}°C
                     </p>
 
-                    <p className="mt-1 text-amber-100/80">
+                    <p className="mt-1 text-slate-200">
                         {getWeatherIcon(current.weather_code)}{" "}
                         {getWeatherDescription(current.weather_code)}
                     </p>
                 </div>
 
-                <div className="rounded-xl bg-stone-950 p-4">
-                    <p className="text-sm text-amber-200/60">
+                <div className="rounded-xl bg-slate-950/85 p-4">
+                    <p className="text-sm text-slate-300/80">
                         Feels like
                     </p>
 
@@ -109,8 +110,8 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
                     </p>
                 </div>
 
-                <div className="rounded-xl bg-stone-950 p-4">
-                    <p className="text-sm text-amber-200/60">
+                <div className="rounded-xl bg-slate-950/85 p-4">
+                    <p className="text-sm text-slate-300/80">
                         Humidity
                     </p>
 
@@ -119,8 +120,8 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
                     </p>
                 </div>
 
-                <div className="rounded-xl bg-stone-950 p-4">
-                    <p className="text-sm text-amber-200/60">
+                <div className="rounded-xl bg-slate-950/85 p-4">
+                    <p className="text-sm text-slate-300/80">
                         Rain chance
                     </p>
 
@@ -134,8 +135,8 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
             {/* Extra Current Details */}
             <div className="mt-4 grid gap-4 md:grid-cols-2">
 
-                <div className="rounded-xl bg-stone-950 p-4">
-                    <p className="text-sm text-amber-200/60">
+                <div className="rounded-xl bg-slate-950/85 p-4">
+                    <p className="text-sm text-slate-300/80">
                         Wind speed
                     </p>
 
@@ -144,8 +145,8 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
                     </p>
                 </div>
 
-                <div className="rounded-xl bg-stone-950 p-4">
-                    <p className="text-sm text-amber-200/60">
+                <div className="rounded-xl bg-slate-950/85 p-4">
+                    <p className="text-sm text-slate-300/80">
                         Precipitation
                     </p>
 
@@ -169,10 +170,10 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
 
                         <div
                             key={date}
-                            className="rounded-xl bg-stone-950 p-4 text-center"
+                            className="rounded-xl bg-slate-950/85 p-4 text-center"
                         >
 
-                            <p className="text-sm text-amber-200/60">
+                            <p className="text-sm text-slate-300/80">
                                 {new Date(date).toLocaleDateString(
                                     "en-IN",
                                     {
@@ -189,7 +190,7 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
                                 )}
                             </p>
 
-                            <p className="text-sm text-amber-100/80">
+                            <p className="text-sm text-slate-200">
                                 {getWeatherDescription(
                                     daily.weather_code[index]
                                 )}
@@ -225,7 +226,8 @@ export default function WeatherCard({ weather }: WeatherCardProps) {
 
             </div>
 
-        </section>
+        </SpotlightCard>
     );
 }
+
 

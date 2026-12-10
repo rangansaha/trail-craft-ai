@@ -4,6 +4,17 @@ import { useEffect, useRef, useState } from "react";
 
 import { COUNTRIES, getRegionsForCountry } from "@/lib/destinations";
 
+const INTEREST_PRESETS = [
+    "🏖️ Beaches",
+    "🏔️ Mountains",
+    "🍜 Street Food",
+    "📸 Photography",
+    "🏛️ History",
+    "🌃 Nightlife",
+    "🧗 Adventure",
+    "💎 Hidden Gems",
+];
+
 // The budget range lives here and nowhere else. It is read by the number
 // input, the slider, the two end labels and the fill indicator -- when those
 // were five copies of the same literal, raising the cap meant the "₹2,00,000"
@@ -120,6 +131,21 @@ export default function TripForm({
         setPlaceQuery("");
     }
 
+    function toggleInterest(label: string) {
+        const clean = label.replace(/^[^\w]+/u, "").trim();
+        const current = interests
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean);
+        const exists = current.some(
+            (item) => item.toLowerCase() === clean.toLowerCase()
+        );
+        const next = exists
+            ? current.filter((item) => item.toLowerCase() !== clean.toLowerCase())
+            : [...current, clean];
+        setInterests(next.join(", "));
+    }
+
     const filteredCountries = COUNTRIES.filter((c) =>
         c.toLowerCase().includes(country.trim().toLowerCase())
     );
@@ -130,14 +156,17 @@ export default function TripForm({
     );
 
     return (
-        <section className="mx-auto max-w-5xl rounded-2xl border border-amber-900/40 bg-stone-900/80 shadow-2xl shadow-black/20">
+        <section
+            id="trip-planner-form"
+            className="mx-auto max-w-5xl rounded-2xl border border-white/15 bg-slate-900/75 shadow-2xl shadow-black/40 backdrop-blur-md"
+        >
 
             {/* =========================
           HEADER
       ========================== */}
-            <div className="border-b border-amber-900/40 px-8 py-7">
+            <div className="border-b border-white/15 px-8 py-7">
                 <div className="flex items-center gap-4">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/10 text-2xl">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#ff8a12]/15 text-2xl">
                         ✈️
                     </div>
 
@@ -146,7 +175,7 @@ export default function TripForm({
                             Create your trip
                         </h2>
 
-                        <p className="mt-1 text-sm text-amber-200/50">
+                        <p className="mt-1 text-sm text-slate-300/70">
                             Tell us a few details and let AI build your itinerary.
                         </p>
                     </div>
@@ -160,7 +189,7 @@ export default function TripForm({
 
                 {/* COUNTRY (FIRST) */}
                 <div ref={countryRef} className="relative">
-                    <label className="mb-2 block text-sm font-semibold text-amber-100">
+                    <label className="mb-2 block text-sm font-semibold text-slate-100">
                         🌍 Select Country
                     </label>
 
@@ -181,11 +210,11 @@ export default function TripForm({
                             setCountryOpen(true);
                         }}
                         placeholder="e.g. India, Japan, France, Italy"
-                        className="w-full rounded-xl border border-amber-900/40 bg-stone-950 px-4 py-4 text-white placeholder:text-amber-200/20 outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                        className="w-full rounded-xl border border-white/15 bg-slate-950/85 px-4 py-4 text-white placeholder:text-slate-500 outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                     />
 
                     {countryOpen && filteredCountries.length > 0 && (
-                        <ul className="absolute z-20 mt-2 max-h-60 w-full overflow-y-auto rounded-xl border border-amber-900/50 bg-stone-950 p-1.5 shadow-2xl">
+                        <ul className="absolute z-20 mt-2 max-h-60 w-full overflow-y-auto rounded-xl border border-white/15 bg-slate-950/85 p-1.5 shadow-2xl">
                             {filteredCountries.map((c) => {
                                 const isSelected =
                                     c.toLowerCase() === country.trim().toLowerCase();
@@ -205,7 +234,7 @@ export default function TripForm({
                                             className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
                                                 isSelected
                                                     ? "bg-amber-500/20 font-semibold text-amber-300"
-                                                    : "text-amber-100 hover:bg-stone-900"
+                                                    : "text-slate-100 hover:bg-slate-900/80"
                                             }`}
                                         >
                                             <span>{c}</span>
@@ -217,14 +246,14 @@ export default function TripForm({
                         </ul>
                     )}
 
-                    <p className="mt-2 text-xs text-amber-200/40">
+                    <p className="mt-2 text-xs text-slate-400">
                         Choose a country from the list or type any country name.
                     </p>
                 </div>
 
                 {/* PLACES / REGIONS (MULTI-SELECT ACCORDING TO COUNTRY) */}
                 <div ref={placesRef} className="relative">
-                    <label className="mb-2 block text-sm font-semibold text-amber-100">
+                    <label className="mb-2 block text-sm font-semibold text-slate-100">
                         📍 Select Places / Regions
                         {country.trim() ? ` in ${country.trim()}` : ""}
                     </label>
@@ -270,7 +299,7 @@ export default function TripForm({
                                     ? `Click to pick regions in ${country.trim()} or type a place...`
                                     : "Select a country first, or type a place..."
                             }
-                            className="w-full rounded-xl border border-amber-900/40 bg-stone-950 px-4 py-4 text-white placeholder:text-amber-200/20 outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                            className="w-full rounded-xl border border-white/15 bg-slate-950/85 px-4 py-4 text-white placeholder:text-slate-500 outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                         />
 
                         {placeQuery.trim() && (
@@ -286,7 +315,7 @@ export default function TripForm({
 
                     {placesOpen &&
                         (filteredRegions.length > 0 || placeQuery.trim()) && (
-                            <ul className="absolute z-20 mt-2 max-h-64 w-full overflow-y-auto rounded-xl border border-amber-900/50 bg-stone-950 p-1.5 shadow-2xl">
+                            <ul className="absolute z-20 mt-2 max-h-64 w-full overflow-y-auto rounded-xl border border-white/15 bg-slate-950/85 p-1.5 shadow-2xl">
                                 {filteredRegions.map((region) => {
                                     const isSelected = selectedPlaces.some(
                                         (p) =>
@@ -301,7 +330,7 @@ export default function TripForm({
                                                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
                                                     isSelected
                                                         ? "bg-amber-500/20 font-semibold text-amber-300"
-                                                        : "text-amber-100 hover:bg-stone-900"
+                                                        : "text-slate-100 hover:bg-slate-900/80"
                                                 }`}
                                             >
                                                 <span>{region}</span>
@@ -331,7 +360,7 @@ export default function TripForm({
                                                 onClick={() =>
                                                     addCustomPlace(placeQuery)
                                                 }
-                                                className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm text-amber-300 transition hover:bg-stone-900"
+                                                className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm text-amber-300 transition hover:bg-slate-900/80"
                                             >
                                                 <span>
                                                     + Add &ldquo;{placeQuery.trim()}&rdquo;
@@ -342,7 +371,7 @@ export default function TripForm({
                             </ul>
                         )}
 
-                    <p className="mt-2 text-xs text-amber-200/40">
+                    <p className="mt-2 text-xs text-slate-400">
                         🌎 Select one or multiple regions from the dropdown, or type your own and press Enter.
                     </p>
                 </div>
@@ -352,7 +381,7 @@ export default function TripForm({
 
                     {/* DAYS */}
                     <div>
-                        <label className="mb-2 block text-sm font-semibold text-amber-100">
+                        <label className="mb-2 block text-sm font-semibold text-slate-100">
                             📅 Number of days
                         </label>
 
@@ -375,10 +404,10 @@ export default function TripForm({
                                         Math.min(30, Math.max(1, Number(e.target.value) || 1))
                                     )
                                 }
-                                className="w-full rounded-xl border border-amber-900/40 bg-stone-950 px-4 py-4 pr-20 text-white outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                                className="w-full rounded-xl border border-white/15 bg-slate-950/85 px-4 py-4 pr-20 text-white outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                             />
 
-                            <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-amber-200/40">
+                            <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-slate-400">
                                 days
                             </span>
                         </div>
@@ -391,10 +420,10 @@ export default function TripForm({
                                 step={1}
                                 value={Math.max(1, days)}
                                 onChange={(e) => setDays(Number(e.target.value))}
-                                className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-stone-700 accent-amber-500"
+                                className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-700 accent-amber-500"
                             />
 
-                            <div className="mt-2 flex justify-between text-xs text-amber-200/40">
+                            <div className="mt-2 flex justify-between text-xs text-slate-400">
                                 <span>1 day</span>
                                 <span>30 days</span>
                             </div>
@@ -403,7 +432,7 @@ export default function TripForm({
 
                     {/* TRAVELERS */}
                     <div>
-                        <label className="mb-2 block text-sm font-semibold text-amber-100">
+                        <label className="mb-2 block text-sm font-semibold text-slate-100">
                             👥 Number of travelers
                         </label>
 
@@ -426,10 +455,10 @@ export default function TripForm({
                                         Math.min(50, Math.max(1, Number(e.target.value) || 1))
                                     )
                                 }
-                                className="w-full rounded-xl border border-amber-900/40 bg-stone-950 px-4 py-4 pr-24 text-white outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                                className="w-full rounded-xl border border-white/15 bg-slate-950/85 px-4 py-4 pr-24 text-white outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                             />
 
-                            <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-amber-200/40">
+                            <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-slate-400">
                                 people
                             </span>
                         </div>
@@ -442,10 +471,10 @@ export default function TripForm({
                                 step={1}
                                 value={Math.max(1, travelers)}
                                 onChange={(e) => setTravelers(Number(e.target.value))}
-                                className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-stone-700 accent-amber-500"
+                                className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-700 accent-amber-500"
                             />
 
-                            <div className="mt-2 flex justify-between text-xs text-amber-200/40">
+                            <div className="mt-2 flex justify-between text-xs text-slate-400">
                                 <span>1 person</span>
                                 <span>50 people</span>
                             </div>
@@ -458,7 +487,7 @@ export default function TripForm({
         ========================== */}
                 <div>
                     <div className="mb-3 flex items-center justify-between">
-                        <label className="text-sm font-semibold text-amber-100">
+                        <label className="text-sm font-semibold text-slate-100">
                             💰 Total budget
                         </label>
 
@@ -494,7 +523,7 @@ export default function TripForm({
                                 )
                             )
                         }
-                        className="w-full rounded-xl border border-amber-900/40 bg-stone-950 px-4 py-4 text-white outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                        className="w-full rounded-xl border border-white/15 bg-slate-950/85 px-4 py-4 text-white outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                     />
 
                     {/* BUDGET SLIDER */}
@@ -506,17 +535,17 @@ export default function TripForm({
                             step={BUDGET_STEP}
                             value={budget}
                             onChange={(e) => setBudget(Number(e.target.value))}
-                            className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-stone-700 accent-amber-500"
+                            className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-700 accent-amber-500"
                         />
 
-                        <div className="mt-2 flex justify-between text-xs text-amber-200/40">
+                        <div className="mt-2 flex justify-between text-xs text-slate-400">
                             <span>₹{BUDGET_MIN.toLocaleString("en-IN")}</span>
                             <span>₹{BUDGET_MAX.toLocaleString("en-IN")}</span>
                         </div>
                     </div>
 
                     {/* BUDGET INDICATOR */}
-                    <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-stone-800">
+                    <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-800">
                         <div
                             className="h-full rounded-full bg-amber-500 transition-all duration-300"
                             style={{
@@ -530,7 +559,7 @@ export default function TripForm({
             TRAVEL STYLE
         ========================== */}
                 <div>
-                    <label className="mb-3 block text-sm font-semibold text-amber-100">
+                    <label className="mb-3 block text-sm font-semibold text-slate-100">
                         🧳 Travel style
                     </label>
 
@@ -542,7 +571,7 @@ export default function TripForm({
                             onClick={() => setTravelStyle("budget")}
                             className={`rounded-xl border p-5 text-left transition ${travelStyle === "budget"
                                     ? "border-amber-500 bg-amber-500/10 ring-2 ring-amber-500/20"
-                                    : "border-amber-900/40 bg-stone-950 hover:border-amber-800/60"
+                                    : "border-white/15 bg-slate-950/85 hover:border-amber-800/60"
                                 }`}
                         >
                             <div className="mb-3 text-2xl">🎒</div>
@@ -551,7 +580,7 @@ export default function TripForm({
                                 Budget
                             </h3>
 
-                            <p className="mt-1 text-sm text-amber-200/40">
+                            <p className="mt-1 text-sm text-slate-400">
                                 Save money and explore more.
                             </p>
                         </button>
@@ -562,7 +591,7 @@ export default function TripForm({
                             onClick={() => setTravelStyle("balanced")}
                             className={`rounded-xl border p-5 text-left transition ${travelStyle === "balanced"
                                     ? "border-amber-500 bg-amber-500/10 ring-2 ring-amber-500/20"
-                                    : "border-amber-900/40 bg-stone-950 hover:border-amber-800/60"
+                                    : "border-white/15 bg-slate-950/85 hover:border-amber-800/60"
                                 }`}
                         >
                             <div className="mb-3 text-2xl">⚖️</div>
@@ -571,7 +600,7 @@ export default function TripForm({
                                 Balanced
                             </h3>
 
-                            <p className="mt-1 text-sm text-amber-200/40">
+                            <p className="mt-1 text-sm text-slate-400">
                                 Comfort without overspending.
                             </p>
                         </button>
@@ -582,7 +611,7 @@ export default function TripForm({
                             onClick={() => setTravelStyle("luxury")}
                             className={`rounded-xl border p-5 text-left transition ${travelStyle === "luxury"
                                     ? "border-amber-500 bg-amber-500/10 ring-2 ring-amber-500/20"
-                                    : "border-amber-900/40 bg-stone-950 hover:border-amber-800/60"
+                                    : "border-white/15 bg-slate-950/85 hover:border-amber-800/60"
                                 }`}
                         >
                             <div className="mb-3 text-2xl">✨</div>
@@ -591,7 +620,7 @@ export default function TripForm({
                                 Luxury
                             </h3>
 
-                            <p className="mt-1 text-sm text-amber-200/40">
+                            <p className="mt-1 text-sm text-slate-400">
                                 Premium stays and experiences.
                             </p>
                         </button>
@@ -602,7 +631,7 @@ export default function TripForm({
             INTERESTS
         ========================== */}
                 <div>
-                    <label className="mb-2 block text-sm font-semibold text-amber-100">
+                    <label className="mb-2 block text-sm font-semibold text-slate-100">
                         ❤️ What are you interested in?
                     </label>
 
@@ -611,12 +640,36 @@ export default function TripForm({
                         value={interests}
                         onChange={(e) => setInterests(e.target.value)}
                         placeholder="e.g. beaches, food, photography, nightlife"
-                        className="w-full rounded-xl border border-amber-900/40 bg-stone-950 px-4 py-4 text-white placeholder:text-amber-200/20 outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                        className="w-full rounded-xl border border-white/15 bg-slate-950/85 px-4 py-4 text-white placeholder:text-slate-500 outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                     />
 
-                    <p className="mt-2 text-xs text-amber-200/40">
-                        Separate interests with commas.
+                    <p className="mt-2 text-xs text-slate-400">
+                        Separate interests with commas or tap quick-picks below.
                     </p>
+
+                    <div className="mt-3 flex flex-wrap gap-2">
+                        {INTEREST_PRESETS.map((preset) => {
+                            const clean = preset.replace(/^[^\w]+/u, "").trim();
+                            const active = interests
+                                .split(",")
+                                .map((s) => s.trim().toLowerCase())
+                                .includes(clean.toLowerCase());
+                            return (
+                                <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => toggleInterest(preset)}
+                                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                        active
+                                            ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                                            : "border-white/15 bg-slate-950/75 text-slate-300/80 hover:border-amber-500/50 hover:text-slate-100"
+                                    }`}
+                                >
+                                    {preset}
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
 
                 {/* =========================
@@ -633,7 +686,7 @@ export default function TripForm({
                             days < 1 ||
                             travelers < 1
                         }
-                        className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-6 py-4 text-base font-bold text-white shadow-lg shadow-amber-500/20 transition hover:from-amber-400 hover:to-orange-500 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="w-full rounded-xl bg-gradient-to-r from-[#ff8a12] to-[#ff6b00] px-6 py-4 text-base font-bold text-white shadow-lg shadow-amber-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {loading ? (
                             <span className="flex items-center justify-center gap-3">
@@ -650,4 +703,5 @@ export default function TripForm({
         </section>
     );
 }
+
 

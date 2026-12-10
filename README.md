@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="frontend/app/icon.svg" alt="AI Travel Planner Logo" width="80" height="80" />
+<img src="frontend/app/icon.svg" alt="Trail Craft AI Logo" width="80" height="80" />
 
-# AI Travel Planner
+# Trail Craft AI
 
 ### Plan smarter. Travel better. ✨
 
@@ -17,6 +17,7 @@ An AI-powered travel planning application that creates personalized trip itinera
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688?style=for-the-badge&logo=fastapi)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql)
+![Supabase](https://img.shields.io/badge/Supabase-Auth%20%26%20RLS-3ECF8E?style=for-the-badge&logo=supabase)
 ![Google Gemini](https://img.shields.io/badge/Google%20Gemini-AI-4285F4?style=for-the-badge&logo=googlegemini)
 
 <br>
@@ -29,7 +30,7 @@ An AI-powered travel planning application that creates personalized trip itinera
 
 ## 🌟 About The Project
 
-**AI Travel Planner** is a full-stack travel planning application designed to make trip planning faster and more personalized.
+**Trail Craft AI** is a full-stack travel planning application designed to make trip planning faster and more personalized.
 
 Instead of manually searching through dozens of websites, users can provide their travel preferences and let the application generate a complete travel plan.
 
@@ -88,35 +89,32 @@ The application integrates weather information to help travelers understand the 
 
 ---
 
-### 💾 Saved Trips
+### 💾 Private Saved Trips & Auth
 
-Users can save generated travel plans and access them later.
+Guests can generate and stream itineraries anytime without signing in. Signed-in users (via Supabase Auth at `/auth` with username, email, and UID) can save, view, and delete their own private trips — protected by backend JWT verification and Supabase Row-Level Security (RLS).
 
 Saved trips include:
 
-- Destination
-- Country
-- Duration
-- Travelers
-- Budget
-- Travel style
+- Destination & Country
+- Duration & Travelers
+- Budget & Travel style
 - Generated itinerary
+- Owner UID & Username
 - Creation date
 
-Trips can also be viewed and deleted directly from the application.
+Trips can be reopened or deleted directly from the **Saved Trips** drawer.
 
 ---
 
-### 🎨 Modern UI
+### 🎨 Modern Alpine UI
 
-The frontend features a dark, modern interface with:
+The frontend features a fixed alpine-sunrise & blueprint backdrop with:
 
-- Responsive layouts
-- Interactive cards
-- Smooth UI elements
-- Travel-focused visual design
-- Expandable saved-trip section
-- Clean dashboard experience
+- Country-first selector with multi-region dropdown suggestions
+- Quick-pick interest chips and range sliders for days, travelers, and budget
+- Interactive cursor-spotlight cards & subtle cursor wave ripples
+- Real-time SSE itinerary streaming with 1-click **Copy Plan** export
+- Dedicated `/auth` Log in & Sign up page with `@username` and copyable Supabase UID badge
 
 ---
 
@@ -237,9 +235,9 @@ The frontend reads the backend URL from `NEXT_PUBLIC_API_URL` (defaulting to `ht
 
 | Service | Platform | Key Environment Variables |
 |---|---|---|
-| **Frontend** | Vercel (`frontend/`) | `NEXT_PUBLIC_API_URL=https://your-backend.onrender.com` |
-| **Backend** | Render (`backend/`) | `GEMINI_API_KEY`, `DATABASE_URL`, `CORS_ORIGINS=https://your-app.vercel.app` |
-| **Database** | Supabase | PostgreSQL (Session pooler URI with `?sslmode=require`) |
+| **Frontend** | Vercel (`frontend/`) | `NEXT_PUBLIC_API_URL=https://your-backend.onrender.com`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
+| **Backend** | Render (`backend/`) | `GEMINI_API_KEY`, `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `CORS_ORIGINS=https://your-app.vercel.app` |
+| **Database & Auth** | Supabase | PostgreSQL (Session pooler URI with `?sslmode=require`) + Supabase Auth + RLS |
 
 ---
 

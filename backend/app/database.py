@@ -141,6 +141,8 @@ def create_tables():
             """
             CREATE TABLE IF NOT EXISTS trips (
                 id SERIAL PRIMARY KEY,
+                user_id TEXT,
+                username TEXT,
                 destination VARCHAR(255) NOT NULL,
                 country VARCHAR(255) DEFAULT '',
                 days INTEGER NOT NULL,
@@ -151,5 +153,53 @@ def create_tables():
                 plan JSONB,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
+            """
+        )
+        # Preserve existing rows (user_id stays NULL and private) while adding
+        # ownership support to pre-existing tables.
+        cursor.execute("ALTER TABLE trips ADD COLUMN IF NOT EXISTS user_id TEXT")
+        cursor.execute("ALTER TABLE trips ADD COLUMN IF NOT EXISTS username TEXT")
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_trips_user_id ON trips (user_id)"
+        )
+        # Enable Row-Level Security so Supabase Data API (anon/authenticated)
+        # cannot read or delete rows without a matching auth.uid() policy.
+        cursor.execute("ALTER TABLE trips ENABLE ROW LEVEL SECURITY")
+        # Create Supabase auth.uid() policies when running on Supabase Postgres
+        # (skipped harmlessly on plain local Postgres where auth.uid() is absent).
+        cursor.execute(
+            """
+            DO $$
+            BEGIN
+                IF to_regprocedure('auth.uid()') IS NOT NULL THEN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_policies
+                        WHERE schemaname = 'public' AND tablename = 'trips' AND policyname = 'trips_select_own'
+                    ) THEN
+                        CREATE POLICY trips_select_own ON public.trips
+                            FOR SELECT TO authenticated
+                            USING (auth.uid()::text = user_id);
+                    END IF;
+
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_policies
+                        WHERE schemaname = 'public' AND tablename = 'trips' AND policyname = 'trips_insert_own'
+                    ) THEN
+                        CREATE POLICY trips_insert_own ON public.trips
+                            FOR INSERT TO authenticated
+                            WITH CHECK (auth.uid()::text = user_id);
+                    END IF;
+
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_policies
+                        WHERE schemaname = 'public' AND tablename = 'trips' AND policyname = 'trips_delete_own'
+                    ) THEN
+                        CREATE POLICY trips_delete_own ON public.trips
+                            FOR DELETE TO authenticated
+                            USING (auth.uid()::text = user_id);
+                    END IF;
+                END IF;
+            END
+            $$;
             """
         )

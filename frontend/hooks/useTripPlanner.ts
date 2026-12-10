@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
+import { getSupabaseClient } from "@/lib/supabase";
 import type { PartialTripPlan, SavedTrip, TripPlan, WeatherData } from "@/lib/types";
 
 /* =========================================================
@@ -15,7 +16,7 @@ function tryParsePartialJson<T>(raw: string): T | null {
 
   try {
     return JSON.parse(trimmed) as T;
-  } catch {}
+  } catch { }
 
   let inString = false;
   let isEscaped = false;
@@ -66,7 +67,7 @@ function tryParsePartialJson<T>(raw: string): T | null {
 
   try {
     return JSON.parse(candidate + closing) as T;
-  } catch {}
+  } catch { }
 
   const cleaned = candidate
     .replace(/,\s*"[^"]*"?\s*$/, "")
@@ -74,7 +75,7 @@ function tryParsePartialJson<T>(raw: string): T | null {
 
   try {
     return JSON.parse(cleaned + closing) as T;
-  } catch {}
+  } catch { }
 
   return null;
 }
@@ -107,6 +108,21 @@ export function useTripPlanner() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingPhase, setStreamingPhase] = useState("");
   const [error, setError] = useState("");
+
+  /* =======================================================
+     AUTH STATE
+  ======================================================= */
+
+  const supabase = getSupabaseClient();
+  const authEnabled = Boolean(supabase);
+
+  const [userId, setUserId] = useState<string | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
 
   /* =======================================================
      SAVED TRIPS
@@ -173,12 +189,23 @@ export function useTripPlanner() {
      LOAD SAVED TRIPS
   ========================================================= */
 
-  async function loadSavedTrips() {
+  async function loadSavedTrips(tokenOverride?: string | null) {
+    const token = tokenOverride !== undefined ? tokenOverride : accessToken;
+    if (!token) {
+      setSavedTrips([]);
+      return;
+    }
+
     setLoadingSavedTrips(true);
 
     try {
       const response = await fetch(
-        api("/trips")
+        api("/trips"),
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
 
       if (!response.ok) {
@@ -202,13 +229,112 @@ export function useTripPlanner() {
     }
   }
 
-  /* =========================================================
-     LOAD SAVED TRIPS WHEN PAGE OPENS
-  ========================================================= */
-
   useEffect(() => {
-    loadSavedTrips();
+    if (!supabase) return;
+
+    let active = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      const session = data.session;
+      setUserId(session?.user?.id ?? null);
+      setUsername(
+        (session?.user?.user_metadata?.username as string | undefined) ?? null
+      );
+      setUserEmail(session?.user?.email ?? null);
+      setAccessToken(session?.access_token ?? null);
+      if (session?.access_token) {
+        void loadSavedTrips(session.access_token);
+      } else {
+        setSavedTrips([]);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setUserId(session?.user?.id ?? null);
+      setUsername(
+        (session?.user?.user_metadata?.username as string | undefined) ?? null
+      );
+      setUserEmail(session?.user?.email ?? null);
+      setAccessToken(session?.access_token ?? null);
+      if (session?.access_token) {
+        void loadSavedTrips(session.access_token);
+      } else {
+        setSavedTrips([]);
+        setSavedTripsOpen(false);
+      }
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function signInWithEmail(email: string, password: string) {
+    if (!supabase) return;
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+    try {
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (signInError) {
+        setAuthError(signInError.message);
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function signUpWithEmail(
+    email: string,
+    password: string,
+    chosenUsername?: string
+  ) {
+    if (!supabase) return;
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+    try {
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: chosenUsername?.trim()
+          ? {
+              data: {
+                username: chosenUsername.trim(),
+                full_name: chosenUsername.trim(),
+                name: chosenUsername.trim(),
+              },
+            }
+          : undefined,
+      });
+      if (signUpError) {
+        setAuthError(signUpError.message);
+      } else if (!data.session) {
+        setAuthMessage("Check your email to confirm your account, then sign in.");
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function signOut() {
+    if (!supabase) return;
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      setAuthLoading(false);
+    }
+  }
 
   /* =========================================================
      DATE FORMAT
@@ -324,13 +450,18 @@ export function useTripPlanner() {
           .filter(Boolean),
       };
 
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+
       const response = await fetch(
         api("/trip/plan/stream"),
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers,
           body: JSON.stringify(payload),
         }
       );
@@ -412,8 +543,10 @@ export function useTripPlanner() {
         setPlan(completedPlan);
       }
 
-      /* Refresh saved trips */
-      await loadSavedTrips();
+      /* Refresh saved trips for signed-in users */
+      if (accessToken) {
+        await loadSavedTrips(accessToken);
+      }
 
     } catch (err) {
       setError(
@@ -547,11 +680,19 @@ export function useTripPlanner() {
       return;
     }
 
+    if (!accessToken) {
+      setError("Sign in to delete saved trips.");
+      return;
+    }
+
     try {
       const response = await fetch(
         api(`/trips/${tripId}`),
         {
           method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
         }
       );
 
@@ -649,6 +790,18 @@ export function useTripPlanner() {
     streamingPhase,
     error,
     totalBudget,
+
+    // Auth
+    authEnabled,
+    userId,
+    username,
+    userEmail,
+    authLoading,
+    authError,
+    authMessage,
+    signInWithEmail,
+    signUpWithEmail,
+    signOut,
 
     // Saved trips
     savedTrips,

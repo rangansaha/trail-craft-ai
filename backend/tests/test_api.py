@@ -11,9 +11,11 @@ that are meant to prove these routes work without one.
 """
 
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import json
 
+import jwt
 import psycopg2
 import pytest
 from fastapi.testclient import TestClient
@@ -49,6 +51,27 @@ TRIP_KEYS = {
 }
 
 SAVED_TRIP_KEYS = TRIP_KEYS | {"created_at"}
+TEST_JWT_SECRET = "test-supabase-jwt-secret-at-least-32-bytes"
+
+
+@pytest.fixture
+def auth_headers(monkeypatch):
+    """Build valid Supabase-style Bearer headers for a test user ID."""
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", TEST_JWT_SECRET)
+
+    def build(user_id: str) -> dict[str, str]:
+        token = jwt.encode(
+            {
+                "sub": user_id,
+                "aud": "authenticated",
+                "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+            },
+            TEST_JWT_SECRET,
+            algorithm="HS256",
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+    return build
 
 
 # ============================================================
@@ -249,6 +272,7 @@ def test_database_failure_while_saving_maps_to_503(
     make_plan,
     stub_ai,
     stub_db,
+    auth_headers,
 ):
     calls = stub_ai(plan=make_plan().model_dump())
 
@@ -256,7 +280,11 @@ def test_database_failure_while_saving_maps_to_503(
     # the with-block where the endpoint's except clause still has to catch it.
     stub_db(error=psycopg2.OperationalError("server closed the connection"))
 
-    response = client.post("/trip/plan", json=make_trip().model_dump())
+    response = client.post(
+        "/trip/plan",
+        json=make_trip().model_dump(),
+        headers=auth_headers("user-alice"),
+    )
 
     assert response.status_code == 503
     assert len(calls) == 1  # got past the AI; it was the save that failed
@@ -266,19 +294,71 @@ def test_database_failure_while_saving_maps_to_503(
 # CREATE TRIP PLAN
 # ============================================================
 
+def test_guest_can_generate_trip_without_saving(
+    client,
+    make_trip,
+    make_plan,
+    stub_ai,
+    forbid_db,
+):
+    plan = make_plan().model_dump()
+    stub_ai(plan=plan)
+
+    trip = make_trip()
+    response = client.post("/trip/plan", json=trip.model_dump())
+    body = response.json()
+
+    assert response.status_code == 200
+    assert set(body) == TRIP_KEYS
+    assert body["id"] is None
+    assert body["plan"] == plan
+
+
+def test_guest_can_stream_trip_without_saving(
+    client,
+    make_trip,
+    make_plan,
+    forbid_db,
+    monkeypatch,
+):
+    plan = make_plan().model_dump()
+
+    def fake_stream(trip):
+        yield ("token", '{"summary": ')
+        yield ("done", plan)
+
+    monkeypatch.setattr(main, "stream_trip_plan", fake_stream)
+
+    response = client.post("/trip/plan/stream", json=make_trip().model_dump())
+
+    assert response.status_code == 200
+    assert "event: done" in response.text
+    done_line = [
+        line for line in response.text.splitlines() if line.startswith("data: ")
+    ][-1]
+    done_payload = json.loads(done_line.removeprefix("data: "))
+    assert done_payload["id"] is None
+    assert done_payload["plan"] == plan
+
+
 def test_create_trip_plan_returns_the_nine_contract_keys(
     client,
     make_trip,
     make_plan,
     stub_ai,
     stub_db,
+    auth_headers,
 ):
     plan = make_plan().model_dump()
     stub_ai(plan=plan)
     cursor = stub_db(fetchone=(7,))
 
     trip = make_trip()
-    response = client.post("/trip/plan", json=trip.model_dump())
+    response = client.post(
+        "/trip/plan",
+        json=trip.model_dump(),
+        headers=auth_headers("user-alice"),
+    )
     body = response.json()
 
     assert response.status_code == 200
@@ -294,8 +374,9 @@ def test_create_trip_plan_returns_the_nine_contract_keys(
     assert body["interests"] == trip.interests  # a list out, even though the
     assert body["plan"] == plan                 # column stores it joined
 
-    # An INSERT that is never committed is an INSERT that never happened.
+    # Ownership comes from the verified token, and the INSERT is committed.
     assert cursor.commit_requested is True
+    assert cursor.executed[0][1][0] == "user-alice"
 
 
 def test_a_large_budget_is_accepted(
@@ -303,10 +384,9 @@ def test_a_large_budget_is_accepted(
     make_trip,
     make_plan,
     stub_ai,
-    stub_db,
+    forbid_db,
 ):
     stub_ai(plan=make_plan().model_dump())
-    stub_db(fetchone=(11,))
 
     response = client.post(
         "/trip/plan",
@@ -319,8 +399,183 @@ def test_a_large_budget_is_accepted(
 
 
 # ============================================================
-# SAVED TRIPS
+# SAVED TRIPS & AUTHENTICATION
 # ============================================================
+
+def test_guest_cannot_list_or_delete_trips(client, forbid_db):
+    assert client.get("/trips").status_code == 401
+    assert client.delete("/trips/7").status_code == 401
+
+
+def test_invalid_token_is_rejected(client, forbid_db, monkeypatch):
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", TEST_JWT_SECRET)
+    bad = {"Authorization": "Bearer not-a-real-jwt"}
+
+    assert client.get("/trips", headers=bad).status_code == 401
+    assert client.delete("/trips/7", headers=bad).status_code == 401
+
+
+def test_two_users_isolated_saved_trips_and_legacy_rows_preserved(
+    client,
+    make_trip,
+    make_plan,
+    stub_ai,
+    auth_headers,
+    monkeypatch,
+):
+    """Two signed-in users can each manage their own trips, neither can read or
+    delete the other's, and pre-existing rows with user_id=None stay private."""
+    plan = make_plan().model_dump()
+    stub_ai(plan=plan)
+
+    def fake_stream(trip):
+        yield ("done", plan)
+
+    monkeypatch.setattr(main, "stream_trip_plan", fake_stream)
+
+    # Pre-existing legacy row with unknown owner (user_id=None)
+    store = [
+        {
+            "id": 1,
+            "user_id": None,
+            "destination": "Legacy City",
+            "country": "Oldland",
+            "days": 2,
+            "travelers": 1,
+            "budget": Decimal("5000"),
+            "travel_style": "budget",
+            "interests": "history",
+            "plan": plan,
+            "created_at": datetime(2026, 1, 1, 0, 0, 0),
+        }
+    ]
+    next_id = [2]
+
+    class _StoreCursor:
+        def __init__(self):
+            self._fetchone = None
+            self._fetchall = []
+
+        def execute(self, sql, params=None):
+            normalized = " ".join(sql.split())
+            if normalized.startswith("INSERT INTO trips"):
+                row_id = next_id[0]
+                next_id[0] += 1
+                store.append(
+                    {
+                        "id": row_id,
+                        "user_id": params[0],
+                        "username": params[1],
+                        "destination": params[2],
+                        "country": params[3],
+                        "days": params[4],
+                        "travelers": params[5],
+                        "budget": Decimal(str(params[6])),
+                        "travel_style": params[7],
+                        "interests": params[8],
+                        "plan": json.loads(params[9]),
+                        "created_at": datetime(2026, 12, 4, 4, 30, 0),
+                    }
+                )
+                self._fetchone = (row_id,)
+            elif normalized.startswith("SELECT"):
+                owner = params[0]
+                rows = [r for r in store if r["user_id"] == owner]
+                rows.sort(key=lambda r: r["id"], reverse=True)
+                self._fetchall = [
+                    (
+                        r["id"],
+                        r["destination"],
+                        r["country"],
+                        r["days"],
+                        r["travelers"],
+                        r["budget"],
+                        r["travel_style"],
+                        r["interests"],
+                        r["plan"],
+                        r["created_at"],
+                    )
+                    for r in rows
+                ]
+            elif normalized.startswith("DELETE FROM trips"):
+                target_id, owner = params
+                match = next(
+                    (r for r in store if r["id"] == target_id and r["user_id"] == owner),
+                    None,
+                )
+                if match is not None:
+                    store.remove(match)
+                    self._fetchone = (target_id,)
+                else:
+                    self._fetchone = None
+
+        def fetchone(self):
+            return self._fetchone
+
+        def fetchall(self):
+            return self._fetchall
+
+    @contextmanager
+    def fake_get_cursor(commit=False):
+        yield _StoreCursor()
+
+    monkeypatch.setattr(main, "get_cursor", fake_get_cursor)
+
+    alice = auth_headers("user-alice")
+    bob = auth_headers("user-bob")
+
+    # Alice creates one trip via /trip/plan and one via /trip/plan/stream
+    r_a1 = client.post(
+        "/trip/plan",
+        json=make_trip(destination="Goa").model_dump(),
+        headers=alice,
+    )
+    assert r_a1.status_code == 200
+    alice_id_1 = r_a1.json()["id"]
+
+    r_a2 = client.post(
+        "/trip/plan/stream",
+        json=make_trip(destination="Manali").model_dump(),
+        headers=alice,
+    )
+    assert r_a2.status_code == 200
+    done_line = [
+        line for line in r_a2.text.splitlines() if line.startswith("data: ")
+    ][-1]
+    alice_id_2 = json.loads(done_line.removeprefix("data: "))["id"]
+    assert alice_id_2 is not None
+
+    # Bob creates one trip via /trip/plan
+    r_b1 = client.post(
+        "/trip/plan",
+        json=make_trip(destination="Tokyo").model_dump(),
+        headers=bob,
+    )
+    assert r_b1.status_code == 200
+    bob_id_1 = r_b1.json()["id"]
+
+    # Each user sees ONLY their own trips (and never the legacy user_id=None row)
+    alice_trips = client.get("/trips", headers=alice).json()["trips"]
+    bob_trips = client.get("/trips", headers=bob).json()["trips"]
+
+    assert [t["destination"] for t in alice_trips] == ["Manali", "Goa"]
+    assert [t["destination"] for t in bob_trips] == ["Tokyo"]
+
+    # Neither user can delete the other's trip or the legacy trip
+    assert client.delete(f"/trips/{bob_id_1}", headers=alice).status_code == 404
+    assert client.delete(f"/trips/{alice_id_1}", headers=bob).status_code == 404
+    assert client.delete("/trips/1", headers=alice).status_code == 404
+    assert client.delete("/trips/1", headers=bob).status_code == 404
+
+    # Bob's trip and the legacy row are still intact
+    assert len(client.get("/trips", headers=bob).json()["trips"]) == 1
+    assert any(r["id"] == 1 and r["user_id"] is None for r in store)
+
+    # Alice can delete her own trip
+    assert client.delete(f"/trips/{alice_id_1}", headers=alice).status_code == 200
+    assert [t["id"] for t in client.get("/trips", headers=alice).json()["trips"]] == [
+        alice_id_2
+    ]
 
 def _saved_row(plan, created_at=datetime(2026, 8, 27, 9, 30, 15)):
     """One row in the column order GET /trips selects.
@@ -351,11 +606,12 @@ def test_get_trips_returns_the_ten_contract_keys(
     client,
     make_plan,
     stub_db,
+    auth_headers,
 ):
     plan = make_plan().model_dump()
     stub_db(fetchall=[_saved_row(plan)])
 
-    response = client.get("/trips")
+    response = client.get("/trips", headers=auth_headers("user-alice"))
     body = response.json()
 
     assert response.status_code == 200
@@ -380,10 +636,15 @@ def test_get_trips_returns_the_ten_contract_keys(
     assert row["budget"] == 200_000.0
 
 
-def test_get_trips_tolerates_a_null_created_at(client, make_plan, stub_db):
+def test_get_trips_tolerates_a_null_created_at(
+    client,
+    make_plan,
+    stub_db,
+    auth_headers,
+):
     stub_db(fetchall=[_saved_row(make_plan().model_dump(), created_at=None)])
 
-    response = client.get("/trips")
+    response = client.get("/trips", headers=auth_headers("user-alice"))
 
     # A row inserted before the column had a default has created_at NULL;
     # calling .isoformat() on it unguarded would 500 the whole list.
@@ -394,20 +655,21 @@ def test_get_trips_tolerates_a_null_created_at(client, make_plan, stub_db):
 def test_get_trips_returns_an_empty_list_when_there_are_no_rows(
     client,
     stub_db,
+    auth_headers,
 ):
     stub_db(fetchall=[])
 
-    response = client.get("/trips")
+    response = client.get("/trips", headers=auth_headers("user-alice"))
 
     # The frontend maps over trips, so "none saved" is 200 + [], not a 404.
     assert response.status_code == 200
     assert response.json() == {"trips": []}
 
 
-def test_get_trips_maps_a_database_failure_to_503(client, stub_db):
+def test_get_trips_maps_a_database_failure_to_503(client, stub_db, auth_headers):
     stub_db(error=psycopg2.OperationalError("could not connect to server"))
 
-    response = client.get("/trips")
+    response = client.get("/trips", headers=auth_headers("user-alice"))
 
     assert response.status_code == 503
     assert "database" in response.json()["detail"].lower()
@@ -417,10 +679,10 @@ def test_get_trips_maps_a_database_failure_to_503(client, stub_db):
 # DELETE TRIP
 # ============================================================
 
-def test_delete_missing_trip_returns_404(client, stub_db):
+def test_delete_missing_trip_returns_404(client, stub_db, auth_headers):
     stub_db(fetchone=None)  # RETURNING id gave nothing back
 
-    response = client.delete("/trips/999")
+    response = client.delete("/trips/999", headers=auth_headers("user-alice"))
 
     # It used to return 200 and claim success for a row it never deleted, so
     # the UI removed a card that was still in the database.
@@ -428,10 +690,10 @@ def test_delete_missing_trip_returns_404(client, stub_db):
     assert response.json()["detail"] == "Trip not found"
 
 
-def test_delete_existing_trip_returns_the_id(client, stub_db):
+def test_delete_existing_trip_returns_the_id(client, stub_db, auth_headers):
     cursor = stub_db(fetchone=(7,))
 
-    response = client.delete("/trips/7")
+    response = client.delete("/trips/7", headers=auth_headers("user-alice"))
     body = response.json()
 
     assert response.status_code == 200
@@ -439,10 +701,10 @@ def test_delete_existing_trip_returns_the_id(client, stub_db):
     assert cursor.commit_requested is True
 
 
-def test_delete_maps_a_database_failure_to_503(client, stub_db):
+def test_delete_maps_a_database_failure_to_503(client, stub_db, auth_headers):
     stub_db(error=psycopg2.OperationalError("could not connect to server"))
 
-    response = client.delete("/trips/7")
+    response = client.delete("/trips/7", headers=auth_headers("user-alice"))
 
     assert response.status_code == 503
 

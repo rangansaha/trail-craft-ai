@@ -9,6 +9,8 @@ import Itinerary from "./components/Itinerary";
 import TravelTips from "./components/TravelTips";
 import WeatherCard from "./components/WeatherCard";
 import SavedTrips from "./components/SavedTrips";
+import TravelHero from "./components/TravelHero";
+import AlpineBackdrop from "./components/AlpineBackdrop";
 
 /* =========================================================
    HOME
@@ -22,39 +24,36 @@ export default function Home() {
   ========================================================= */
 
   return (
-    <main className="min-h-screen bg-stone-950 text-white">
+    <main className="relative min-h-screen bg-[#080d17] text-white">
+
+      <AlpineBackdrop />
 
       {/* =================================================
           HERO
       ================================================= */}
 
-      <section className="border-b border-amber-900/40">
-
-        <div className="mx-auto max-w-6xl px-6 py-16 text-center">
-
-          <p className="mb-3 text-sm font-semibold uppercase tracking-[0.25em] text-amber-400">
-            AI Travel Planner
-          </p>
-
-          <h1 className="text-4xl font-bold tracking-tight sm:text-6xl">
-            Plan your perfect trip
-          </h1>
-
-          <p className="mx-auto mt-5 max-w-2xl text-lg text-amber-200/60">
-            Tell us where you want to go,
-            how much you want to spend,
-            and what you love.
-          </p>
-
-        </div>
-
-      </section>
+      <TravelHero
+        onSelectPreset={(presetCountry, presetDestination) => {
+          trip.setCountry(presetCountry);
+          trip.setDestination(presetDestination);
+        }}
+        authEnabled={trip.authEnabled}
+        userId={trip.userId}
+        username={trip.username}
+        userEmail={trip.userEmail}
+        authLoading={trip.authLoading}
+        authError={trip.authError}
+        authMessage={trip.authMessage}
+        onSignIn={trip.signInWithEmail}
+        onSignUp={trip.signUpWithEmail}
+        onSignOut={trip.signOut}
+      />
 
       {/* =================================================
           MAIN CONTENT
       ================================================= */}
 
-      <div className="mx-auto max-w-6xl px-6 py-10">
+      <div className="relative z-10 mx-auto max-w-6xl px-6 py-10">
 
         {/* =================================================
             TRIP FORM
@@ -115,10 +114,10 @@ export default function Home() {
         ================================================= */}
 
         {trip.isStreaming && (
-          <div className="mx-auto mt-6 flex max-w-3xl items-center justify-center gap-3 rounded-xl border border-amber-800/60 bg-amber-950/40 p-4 text-sm text-amber-300 shadow-lg shadow-amber-500/10">
+          <div className="mx-auto mt-6 flex max-w-3xl items-center justify-center gap-3 rounded-xl border border-[#ff8a12]/40 bg-[#ff8a12]/10 p-4 text-sm text-[#ffb35c] shadow-lg shadow-[#ff8a12]/10">
             <span className="relative flex h-3 w-3">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
-              <span className="relative inline-flex h-3 w-3 rounded-full bg-amber-500" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#ff8a12] opacity-75" />
+              <span className="relative inline-flex h-3 w-3 rounded-full bg-[#ff8a12]" />
             </span>
             <span className="font-medium">
               {trip.streamingPhase || "Generating your travel plan in real time..."}
@@ -147,6 +146,8 @@ export default function Home() {
               totalBudget={
                 trip.totalBudget
               }
+
+              plan={trip.plan}
             />
 
             {/* Budget */}
@@ -190,7 +191,7 @@ export default function Home() {
                 trip.resetTrip
               }
 
-              className="mt-8 w-full rounded-xl border border-amber-900/50 px-6 py-3 font-semibold transition hover:bg-amber-950/40"
+              className="mt-8 w-full rounded-xl border border-white/15 bg-slate-900/60 px-6 py-3 font-semibold transition hover:border-[#ff8a12]/60 hover:bg-[#ff8a12]/10"
             >
               Plan another trip
             </button>
@@ -202,34 +203,36 @@ export default function Home() {
             SAVED TRIPS
         ================================================= */}
 
-        <SavedTrips
-          trips={trip.savedTrips}
-          isOpen={trip.savedTripsOpen}
-          isLoading={trip.loadingSavedTrips}
+        {trip.userEmail && (
+          <SavedTrips
+            trips={trip.savedTrips}
+            isOpen={trip.savedTripsOpen}
+            isLoading={trip.loadingSavedTrips}
 
-          onToggle={() =>
-            trip.setSavedTripsOpen(
-              (previous) =>
-                !previous
-            )
-          }
+            onToggle={() =>
+              trip.setSavedTripsOpen(
+                (previous) =>
+                  !previous
+              )
+            }
 
-          onRefresh={
-            trip.loadSavedTrips
-          }
+            onRefresh={() =>
+              trip.loadSavedTrips()
+            }
 
-          onOpen={
-            trip.openSavedTrip
-          }
+            onOpen={
+              trip.openSavedTrip
+            }
 
-          onDelete={
-            trip.deleteSavedTrip
-          }
+            onDelete={
+              trip.deleteSavedTrip
+            }
 
-          formatDate={
-            trip.formatDate
-          }
-        />
+            formatDate={
+              trip.formatDate
+            }
+          />
+        )}
 
       </div>
 
@@ -237,9 +240,9 @@ export default function Home() {
           FOOTER
       ================================================= */}
 
-      <footer className="mt-16 border-t border-amber-900/40">
+      <footer className="relative z-10 mt-16 border-t border-white/15 bg-slate-950/60 backdrop-blur-md">
 
-        <div className="mx-auto max-w-6xl px-6 py-10">
+        <div className="relative z-10 mx-auto max-w-6xl px-6 py-10">
 
           <div className="flex flex-col items-center justify-between gap-6 sm:flex-row">
 
@@ -248,7 +251,7 @@ export default function Home() {
             <div className="text-center sm:text-left">
 
               <p className="text-lg font-semibold text-white">
-                AI Travel Planner
+                Trail Craft AI
               </p>
 
               <p className="mt-1 text-sm text-amber-200/40">
@@ -383,8 +386,8 @@ export default function Home() {
 
           <div className="mt-8 border-t border-amber-900/40 pt-6 text-center">
 
-            <p className="text-xs text-amber-200/30">
-              © 2026 AI Travel Planner. All rights reserved.
+            <p className="text-xs text-slate-400">
+              © 2026 Trail Craft AI. All rights reserved.
             </p>
 
           </div>
