@@ -282,7 +282,7 @@ export default function TripForm({
                     <div className="flex gap-2">
                         <input
                             type="text"
-                            value={placeQuery}
+                            maxLength={120} value={placeQuery}
                             onFocus={() => setPlacesOpen(true)}
                             onChange={(e) => {
                                 setPlaceQuery(e.target.value);
@@ -637,7 +637,7 @@ export default function TripForm({
 
                     <input
                         type="text"
-                        value={interests}
+                        maxLength={1219} value={interests}
                         onChange={(e) => setInterests(e.target.value)}
                         placeholder="e.g. beaches, food, photography, nightlife"
                         className="w-full rounded-xl border border-white/15 bg-slate-950/85 px-4 py-4 text-white placeholder:text-slate-500 outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"

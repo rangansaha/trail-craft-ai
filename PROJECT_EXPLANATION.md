@@ -46,7 +46,6 @@ Here's what happens from form submit to itinerary display, with actual files and
 |----------|---------------------|----------------------|
 | **Primary**: `ollama_service.py:181-210` (`ask_ollama_json`) | Full prompt (see `_build_prompt` in `trip_service.py:85-123`) + **JSON Schema** (`TripPlan` with `minItems/maxItems` pinned to `trip.days`) | Parsed into `TripPlan` Pydantic model → `_fit_budget()` scales to budget cap → `_validate()` ensures day count & non-zero budget → returned as dict for storage & frontend |
 | **Streaming**: `ollama_service.py:217-270` (`stream_ollama_json`) | Same prompt + schema, but uses `generate_content_stream` | Tokens yielded to frontend for real-time UI; after stream ends, same validation pipeline runs |
-| **Test endpoint**: `main.py:155-168` (`/ai/test`) | Raw prompt string (no schema) | Returns free-text answer for debugging |
 
 **Prompt sent to Gemini** (from `_build_prompt`):
 ```

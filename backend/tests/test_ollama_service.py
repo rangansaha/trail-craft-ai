@@ -333,13 +333,14 @@ def test_get_client_memoises_the_client(monkeypatch):
     monkeypatch.setattr(
         ollama_service.genai,
         "Client",
-        lambda api_key: SimpleNamespace(api_key=api_key),
+        lambda api_key, http_options: SimpleNamespace(api_key=api_key, timeout=http_options.timeout),
     )
 
     first = get_client()
     second = get_client()
     assert first is second
     assert first.api_key == "test-key-123"
+    assert first.timeout == 90_000
 
 
 def test_missing_api_key_does_not_break_import(monkeypatch):

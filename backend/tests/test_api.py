@@ -57,12 +57,16 @@ TEST_JWT_SECRET = "test-supabase-jwt-secret-at-least-32-bytes"
 @pytest.fixture
 def auth_headers(monkeypatch):
     """Build valid Supabase-style Bearer headers for a test user ID."""
+    monkeypatch.setenv("SUPABASE_URL", "https://project.example")
     monkeypatch.setenv("SUPABASE_JWT_SECRET", TEST_JWT_SECRET)
 
     def build(user_id: str) -> dict[str, str]:
         token = jwt.encode(
             {
                 "sub": user_id,
+                "iss": "https://project.example/auth/v1",
+                "role": "authenticated",
+                "iat": datetime.now(timezone.utc),
                 "aud": "authenticated",
                 "exp": datetime.now(timezone.utc) + timedelta(hours=1),
             },
@@ -135,7 +139,7 @@ def stub_db(monkeypatch):
         cursor = _StubCursor(fetchone, fetchall, error)
 
         @contextmanager
-        def get_cursor(commit=False):
+        def get_cursor(commit=False, *, user_id):
             cursor.commit_requested = commit
 
             yield cursor
@@ -283,7 +287,7 @@ def test_database_failure_while_saving_maps_to_503(
     response = client.post(
         "/trip/plan",
         json=make_trip().model_dump(),
-        headers=auth_headers("user-alice"),
+        headers=auth_headers("11111111-1111-4111-8111-111111111111"),
     )
 
     assert response.status_code == 503
@@ -357,7 +361,7 @@ def test_create_trip_plan_returns_the_nine_contract_keys(
     response = client.post(
         "/trip/plan",
         json=trip.model_dump(),
-        headers=auth_headers("user-alice"),
+        headers=auth_headers("11111111-1111-4111-8111-111111111111"),
     )
     body = response.json()
 
@@ -376,7 +380,7 @@ def test_create_trip_plan_returns_the_nine_contract_keys(
 
     # Ownership comes from the verified token, and the INSERT is committed.
     assert cursor.commit_requested is True
-    assert cursor.executed[0][1][0] == "user-alice"
+    assert cursor.executed[0][1][0] == "11111111-1111-4111-8111-111111111111"
 
 
 def test_a_large_budget_is_accepted(
@@ -408,6 +412,7 @@ def test_guest_cannot_list_or_delete_trips(client, forbid_db):
 
 
 def test_invalid_token_is_rejected(client, forbid_db, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://project.example")
     monkeypatch.setenv("SUPABASE_JWT_SECRET", TEST_JWT_SECRET)
     bad = {"Authorization": "Bearer not-a-real-jwt"}
 
@@ -458,7 +463,7 @@ def test_two_users_isolated_saved_trips_and_legacy_rows_preserved(
 
         def execute(self, sql, params=None):
             normalized = " ".join(sql.split())
-            if normalized.startswith("INSERT INTO trips"):
+            if normalized.startswith("INSERT INTO public.trips"):
                 row_id = next_id[0]
                 next_id[0] += 1
                 store.append(
@@ -497,7 +502,7 @@ def test_two_users_isolated_saved_trips_and_legacy_rows_preserved(
                     )
                     for r in rows
                 ]
-            elif normalized.startswith("DELETE FROM trips"):
+            elif normalized.startswith("DELETE FROM public.trips"):
                 target_id, owner = params
                 match = next(
                     (r for r in store if r["id"] == target_id and r["user_id"] == owner),
@@ -516,13 +521,13 @@ def test_two_users_isolated_saved_trips_and_legacy_rows_preserved(
             return self._fetchall
 
     @contextmanager
-    def fake_get_cursor(commit=False):
+    def fake_get_cursor(commit=False, *, user_id):
         yield _StoreCursor()
 
     monkeypatch.setattr(main, "get_cursor", fake_get_cursor)
 
-    alice = auth_headers("user-alice")
-    bob = auth_headers("user-bob")
+    alice = auth_headers("11111111-1111-4111-8111-111111111111")
+    bob = auth_headers("22222222-2222-4222-8222-222222222222")
 
     # Alice creates one trip via /trip/plan and one via /trip/plan/stream
     r_a1 = client.post(
@@ -611,7 +616,7 @@ def test_get_trips_returns_the_ten_contract_keys(
     plan = make_plan().model_dump()
     stub_db(fetchall=[_saved_row(plan)])
 
-    response = client.get("/trips", headers=auth_headers("user-alice"))
+    response = client.get("/trips", headers=auth_headers("11111111-1111-4111-8111-111111111111"))
     body = response.json()
 
     assert response.status_code == 200
@@ -644,7 +649,7 @@ def test_get_trips_tolerates_a_null_created_at(
 ):
     stub_db(fetchall=[_saved_row(make_plan().model_dump(), created_at=None)])
 
-    response = client.get("/trips", headers=auth_headers("user-alice"))
+    response = client.get("/trips", headers=auth_headers("11111111-1111-4111-8111-111111111111"))
 
     # A row inserted before the column had a default has created_at NULL;
     # calling .isoformat() on it unguarded would 500 the whole list.
@@ -659,7 +664,7 @@ def test_get_trips_returns_an_empty_list_when_there_are_no_rows(
 ):
     stub_db(fetchall=[])
 
-    response = client.get("/trips", headers=auth_headers("user-alice"))
+    response = client.get("/trips", headers=auth_headers("11111111-1111-4111-8111-111111111111"))
 
     # The frontend maps over trips, so "none saved" is 200 + [], not a 404.
     assert response.status_code == 200
@@ -669,7 +674,7 @@ def test_get_trips_returns_an_empty_list_when_there_are_no_rows(
 def test_get_trips_maps_a_database_failure_to_503(client, stub_db, auth_headers):
     stub_db(error=psycopg2.OperationalError("could not connect to server"))
 
-    response = client.get("/trips", headers=auth_headers("user-alice"))
+    response = client.get("/trips", headers=auth_headers("11111111-1111-4111-8111-111111111111"))
 
     assert response.status_code == 503
     assert "database" in response.json()["detail"].lower()
@@ -682,7 +687,7 @@ def test_get_trips_maps_a_database_failure_to_503(client, stub_db, auth_headers)
 def test_delete_missing_trip_returns_404(client, stub_db, auth_headers):
     stub_db(fetchone=None)  # RETURNING id gave nothing back
 
-    response = client.delete("/trips/999", headers=auth_headers("user-alice"))
+    response = client.delete("/trips/999", headers=auth_headers("11111111-1111-4111-8111-111111111111"))
 
     # It used to return 200 and claim success for a row it never deleted, so
     # the UI removed a card that was still in the database.
@@ -693,7 +698,7 @@ def test_delete_missing_trip_returns_404(client, stub_db, auth_headers):
 def test_delete_existing_trip_returns_the_id(client, stub_db, auth_headers):
     cursor = stub_db(fetchone=(7,))
 
-    response = client.delete("/trips/7", headers=auth_headers("user-alice"))
+    response = client.delete("/trips/7", headers=auth_headers("11111111-1111-4111-8111-111111111111"))
     body = response.json()
 
     assert response.status_code == 200
@@ -704,7 +709,7 @@ def test_delete_existing_trip_returns_the_id(client, stub_db, auth_headers):
 def test_delete_maps_a_database_failure_to_503(client, stub_db, auth_headers):
     stub_db(error=psycopg2.OperationalError("could not connect to server"))
 
-    response = client.delete("/trips/7", headers=auth_headers("user-alice"))
+    response = client.delete("/trips/7", headers=auth_headers("11111111-1111-4111-8111-111111111111"))
 
     assert response.status_code == 503
 

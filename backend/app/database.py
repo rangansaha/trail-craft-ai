@@ -43,6 +43,12 @@ def _build_db_config() -> dict:
 
 
 DB_CONFIG = _build_db_config()
+DB_CONFIG["connect_timeout"] = 5
+if DB_CONFIG["host"] not in {"localhost", "127.0.0.1", "::1"}:
+    DB_CONFIG.setdefault("sslmode", "require")
+    if DB_CONFIG["sslmode"] not in {"require", "verify-ca", "verify-full"}:
+        raise ValueError("Remote PostgreSQL requires TLS")
+
 
 
 # Starlette runs sync `def` endpoints in anyio's worker threadpool, whose
@@ -104,7 +110,7 @@ def _safe_rollback(connection):
 
 
 @contextmanager
-def get_cursor(commit: bool = False):
+def get_cursor(commit: bool = False, *, user_id: str | None = None):
     """Yield a cursor, then ALWAYS return the connection to the pool.
 
     Commits on clean exit when commit=True, rolls back on any exception, and
@@ -118,6 +124,9 @@ def get_cursor(commit: bool = False):
 
     try:
         with connection.cursor() as cursor:
+            if user_id is not None:
+                # Transaction-local so pooled connections never retain the previous owner.
+                cursor.execute("SELECT set_config('trail.user_id', %s, true)", (user_id,))
             yield cursor
 
         if commit:
@@ -139,7 +148,7 @@ def create_tables():
     with get_cursor(commit=True) as cursor:
         cursor.execute(
             """
-            CREATE TABLE IF NOT EXISTS trips (
+            CREATE TABLE IF NOT EXISTS public.trips (
                 id SERIAL PRIMARY KEY,
                 user_id TEXT,
                 username TEXT,
@@ -157,47 +166,23 @@ def create_tables():
         )
         # Preserve existing rows (user_id stays NULL and private) while adding
         # ownership support to pre-existing tables.
-        cursor.execute("ALTER TABLE trips ADD COLUMN IF NOT EXISTS user_id TEXT")
-        cursor.execute("ALTER TABLE trips ADD COLUMN IF NOT EXISTS username TEXT")
+        cursor.execute("ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS user_id TEXT")
+        cursor.execute("ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS username TEXT")
         cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_trips_user_id ON trips (user_id)"
+            "CREATE INDEX IF NOT EXISTS idx_trips_user_id ON public.trips (user_id)"
         )
-        # Enable Row-Level Security so Supabase Data API (anon/authenticated)
-        # cannot read or delete rows without a matching auth.uid() policy.
-        cursor.execute("ALTER TABLE trips ENABLE ROW LEVEL SECURITY")
-        # Create Supabase auth.uid() policies when running on Supabase Postgres
-        # (skipped harmlessly on plain local Postgres where auth.uid() is absent).
+        # All browser traffic goes through the API. No direct Data API grants.
+        cursor.execute("ALTER TABLE public.trips ENABLE ROW LEVEL SECURITY")
+        cursor.execute("REVOKE ALL ON public.trips FROM PUBLIC")
         cursor.execute(
             """
             DO $$
             BEGIN
-                IF to_regprocedure('auth.uid()') IS NOT NULL THEN
-                    IF NOT EXISTS (
-                        SELECT 1 FROM pg_policies
-                        WHERE schemaname = 'public' AND tablename = 'trips' AND policyname = 'trips_select_own'
-                    ) THEN
-                        CREATE POLICY trips_select_own ON public.trips
-                            FOR SELECT TO authenticated
-                            USING (auth.uid()::text = user_id);
-                    END IF;
-
-                    IF NOT EXISTS (
-                        SELECT 1 FROM pg_policies
-                        WHERE schemaname = 'public' AND tablename = 'trips' AND policyname = 'trips_insert_own'
-                    ) THEN
-                        CREATE POLICY trips_insert_own ON public.trips
-                            FOR INSERT TO authenticated
-                            WITH CHECK (auth.uid()::text = user_id);
-                    END IF;
-
-                    IF NOT EXISTS (
-                        SELECT 1 FROM pg_policies
-                        WHERE schemaname = 'public' AND tablename = 'trips' AND policyname = 'trips_delete_own'
-                    ) THEN
-                        CREATE POLICY trips_delete_own ON public.trips
-                            FOR DELETE TO authenticated
-                            USING (auth.uid()::text = user_id);
-                    END IF;
+                IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN
+                    REVOKE ALL ON public.trips FROM anon;
+                END IF;
+                IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN
+                    REVOKE ALL ON public.trips FROM authenticated;
                 END IF;
             END
             $$;

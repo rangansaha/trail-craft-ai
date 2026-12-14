@@ -110,3 +110,9 @@ Thumbs.db
 
 *.tmp
 *.temp
+
+/local-designs/
+*.pfx
+*.p12
+*.dump
+*.bak

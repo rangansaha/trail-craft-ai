@@ -248,13 +248,13 @@ export default function AuthPage() {
                   id="auth-password"
                   type={showPassword ? "text" : "password"}
                   required
-                  minLength={6}
+                  minLength={mode === "signup" ? 12 : 1}
                   autoComplete={
                     mode === "login" ? "current-password" : "new-password"
                   }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Min 6 characters"
+                  placeholder={mode === "signup" ? "Min 12 characters" : "Password"}
                   className="w-full rounded-xl border border-white/15 bg-slate-950/85 px-4 py-3 pr-16 text-sm text-white placeholder:text-slate-500 outline-none transition focus:border-[#ff8a12] focus:ring-2 focus:ring-[#ff8a12]/20"
                 />
                 <button
@@ -279,7 +279,7 @@ export default function AuthPage() {
                   id="auth-confirm-password"
                   type={showPassword ? "text" : "password"}
                   required
-                  minLength={6}
+                  minLength={mode === "signup" ? 12 : 1}
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/api";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -116,6 +116,8 @@ export function useTripPlanner() {
   const supabase = getSupabaseClient();
   const authEnabled = Boolean(supabase);
 
+  const activeUser = useRef<string | null>(null);
+  const activeToken = useRef<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -191,6 +193,7 @@ export function useTripPlanner() {
 
   async function loadSavedTrips(tokenOverride?: string | null) {
     const token = tokenOverride !== undefined ? tokenOverride : accessToken;
+    if (token !== activeToken.current) return;
     if (!token) {
       setSavedTrips([]);
       return;
@@ -213,7 +216,7 @@ export function useTripPlanner() {
       }
 
       const data = await response.json();
-
+      if (token !== activeToken.current) return;
       setSavedTrips(
         Array.isArray(data.trips)
           ? data.trips
@@ -234,27 +237,23 @@ export function useTripPlanner() {
 
     let active = true;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      const session = data.session;
-      setUserId(session?.user?.id ?? null);
-      setUsername(
-        (session?.user?.user_metadata?.username as string | undefined) ?? null
-      );
-      setUserEmail(session?.user?.email ?? null);
-      setAccessToken(session?.access_token ?? null);
-      if (session?.access_token) {
-        void loadSavedTrips(session.access_token);
-      } else {
-        setSavedTrips([]);
-      }
-    });
-
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
-      setUserId(session?.user?.id ?? null);
+      const nextUser = session?.user?.id ?? null;
+      if (nextUser !== activeUser.current) {
+        activeUser.current = nextUser;
+        setSavedTrips([]);
+        setSavedTripsOpen(false);
+        setPlan(null);
+        setWeather(null);
+        setDestination("");
+        setCountry("");
+        setInterests("");
+      }
+      activeToken.current = session?.access_token ?? null;
+      setUserId(nextUser);
       setUsername(
-        (session?.user?.user_metadata?.username as string | undefined) ?? null
+        typeof session?.user?.user_metadata?.username === "string" ? session.user.user_metadata.username : null
       );
       setUserEmail(session?.user?.email ?? null);
       setAccessToken(session?.access_token ?? null);
@@ -431,7 +430,7 @@ export function useTripPlanner() {
 
     // Concurrently fetch weather so it's ready when generation finishes
     fetchWeather(destination, country).then((weatherData) => {
-      if (weatherData) {
+      if (userId === activeUser.current && weatherData) {
         setWeather(weatherData);
       }
     });
@@ -487,6 +486,10 @@ export function useTripPlanner() {
 
       while (true) {
         const { done, value } = await reader.read();
+        if (userId !== activeUser.current) {
+          await reader.cancel();
+          return;
+        }
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
@@ -640,6 +643,7 @@ export function useTripPlanner() {
           trip.country ?? ""
         );
 
+      if (userId !== activeUser.current) return;
       setWeather(weatherData);
 
       /* Close saved trips dropdown */

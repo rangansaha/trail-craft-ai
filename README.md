@@ -207,7 +207,7 @@ From the `backend/` directory:
 ./venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-Serves on **http://127.0.0.1:8000**, with interactive docs at **/docs**.
+Serves on **http://127.0.0.1:8000**. Interactive docs are disabled. See [security checks](SECURITY.md) before deployment.
 
 > On macOS or Linux the interpreter is `venv/bin/python` instead.
 

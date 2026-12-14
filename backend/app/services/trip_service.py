@@ -164,13 +164,6 @@ def _fit_budget(plan: TripPlan, trip: TripRequest) -> None:
             f"a budget of {trip.budget:.0f} INR is too small to plan this trip"
         )
 
-    logger.info(
-        "Scaled estimated budget %d -> %d to fit the %.0f limit.",
-        total,
-        fitted,
-        trip.budget,
-    )
-
 
 # ============================================================
 # VALIDATION
@@ -227,7 +220,7 @@ def generate_trip_plan(trip: TripRequest) -> dict:
                 "Trip plan attempt %d (temp %.1f) rejected: %s",
                 attempt,
                 temperature,
-                exc,
+                type(exc).__name__,
             )
             continue
 
@@ -270,7 +263,7 @@ def stream_trip_plan(trip: TripRequest):
         data = json.loads(full_text)
         plan = TripPlan.model_validate(data)
     except (json.JSONDecodeError, ValidationError) as exc:
-        logger.warning("Ollama returned unusable JSON in stream: %.300s", full_text)
+        logger.warning("Ollama returned unusable JSON in stream")
         raise OllamaBadOutput("Ollama returned a malformed trip plan.") from exc
 
     _fit_budget(plan, trip)

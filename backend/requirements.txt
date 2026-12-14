@@ -15,7 +15,7 @@ requests==2.34.2
 psycopg2-binary==2.9.12
 
 # ---- Supabase JWT verification (app/auth.py) ----
-PyJWT[crypto]==2.10.1
+PyJWT[crypto]==2.15.1
 
 # ---- .env loading (app/database.py, app/services/ollama_service.py) ----
 python-dotenv==1.2.2

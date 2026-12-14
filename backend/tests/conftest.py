@@ -40,7 +40,7 @@ def _postgres_reachable() -> bool:
     from app.database import DB_CONFIG
 
     try:
-        psycopg2.connect(connect_timeout=3, **DB_CONFIG).close()
+        psycopg2.connect(**{**DB_CONFIG, "connect_timeout": 3}).close()
     except psycopg2.Error:
         return False
 
@@ -179,3 +179,9 @@ def make_chat_response():
         )
 
     return build
+
+
+@pytest.fixture(autouse=True)
+def isolated_limits(monkeypatch):
+    from app.main import app
+    monkeypatch.setattr(app, "middleware_stack", None)

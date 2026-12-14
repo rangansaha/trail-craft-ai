@@ -83,7 +83,9 @@ def get_client() -> genai.Client:
                         "GEMINI_API_KEY is not set. "
                         "Get a free key at https://aistudio.google.com/app/apikey"
                     )
-                _client = genai.Client(api_key=GEMINI_API_KEY)
+                _client = genai.Client(
+                    api_key=GEMINI_API_KEY, http_options=genai_types.HttpOptions(timeout=90_000)
+                )
 
     return _client
 
@@ -115,6 +117,7 @@ def _gemini_call(prompt: str, *, json_mode: bool = False) -> str:
 
     config = genai_types.GenerateContentConfig(
         temperature=0.0,
+        max_output_tokens=16384,
         response_mime_type="application/json" if json_mode else "text/plain",
     )
 
@@ -169,7 +172,7 @@ def _gemini_call(prompt: str, *, json_mode: bool = False) -> str:
 # ============================================================
 
 def ask_ollama(prompt: str) -> str:
-    """Free-text call. Used by POST /ai/test."""
+    """Free-text helper for offline tests."""
     content = _gemini_call(prompt, json_mode=False).strip()
 
     if not content:
@@ -206,7 +209,7 @@ def ask_ollama_json(
     try:
         return schema_model.model_validate(json.loads(content))
     except (json.JSONDecodeError, ValidationError) as exc:
-        logger.warning("Gemini returned unusable JSON: %.300s", content)
+        logger.warning("Gemini returned unusable JSON")
         raise OllamaBadOutput("Gemini returned a malformed trip plan.") from exc
 
 
@@ -237,6 +240,7 @@ def stream_ollama_json(
 
     config = genai_types.GenerateContentConfig(
         temperature=0.0,
+        max_output_tokens=16384,
         response_mime_type="application/json",
     )
 

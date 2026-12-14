@@ -5,10 +5,12 @@ from contextlib import asynccontextmanager
 
 import psycopg2
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Path
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from app.security import Guard, origin
 
 from app.auth import get_optional_user, get_optional_username, require_user
 from app.database import close_pool, create_tables, get_cursor
@@ -17,7 +19,6 @@ from app.services.ollama_service import (
     OllamaError,
     OllamaTimeout,
     OllamaUnavailable,
-    ask_ollama,
     close_client,
 )
 from app.services.trip_service import (
@@ -26,7 +27,7 @@ from app.services.trip_service import (
     stream_trip_plan,
 )
 from app.services.weather_service import get_weather
-from app.trip import TripRequest
+from app.trip import Country, Place, TripRequest
 
 
 load_dotenv()
@@ -42,7 +43,7 @@ _cors_raw = os.getenv(
     "CORS_ORIGINS",
     "http://localhost:3000,http://127.0.0.1:3000",
 )
-CORS_ORIGINS = [origin.strip() for origin in _cors_raw.split(",") if origin.strip()]
+CORS_ORIGINS = [origin(item.strip()) for item in _cors_raw.split(",") if item.strip()]
 
 
 # ============================================================
@@ -55,11 +56,12 @@ async def lifespan(app: FastAPI):
     # Best-effort schema creation. A database that is down must not stop the
     # app from booting -- /health and the AI routes do not need it.
     try:
-        create_tables()
-    except psycopg2.Error as exc:
+        if os.getenv("DB_BOOTSTRAP", "true").lower() == "true":
+            create_tables()
+    except psycopg2.OperationalError as exc:
         logger.warning(
             "Database unavailable at startup (%s); continuing without it.",
-            exc,
+            type(exc).__name__,
         )
 
     yield
@@ -75,6 +77,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Trail Craft AI API",
     version="0.1.0",
+    debug=False, docs_url=None, redoc_url=None, openapi_url=None,
     lifespan=lifespan
 )
 
@@ -83,21 +86,21 @@ app = FastAPI(
 # CORS
 # ============================================================
 
+app.add_middleware(Guard, origins=CORS_ORIGINS)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    return JSONResponse(status_code=422, content={"detail": [{"msg": "Invalid request. Check input values and limits."}]})
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "DELETE", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
-
-
-# ============================================================
-# AI REQUEST
-# ============================================================
-
-class AIRequest(BaseModel):
-    prompt: str
 
 
 # ============================================================
@@ -150,26 +153,6 @@ def health():
 
 
 # ============================================================
-# AI TEST
-# ============================================================
-
-@app.post("/ai/test")
-def test_ai(request: AIRequest):
-
-    try:
-        answer = ask_ollama(
-            request.prompt
-        )
-
-    except OllamaError as exc:
-        raise _ai_http_error(exc) from exc
-
-    return {
-        "answer": answer
-    }
-
-
-# ============================================================
 # CREATE TRIP PLAN
 # ============================================================
 
@@ -201,11 +184,11 @@ def create_trip_plan(
 
     if user_id is not None:
         try:
-            with get_cursor(commit=True) as cursor:
+            with get_cursor(commit=True, user_id=user_id) as cursor:
 
                 cursor.execute(
                     """
-                    INSERT INTO trips
+                    INSERT INTO public.trips
                     (
                         user_id,
                         username,
@@ -253,7 +236,7 @@ def create_trip_plan(
                 trip_id = cursor.fetchone()[0]
 
         except psycopg2.Error as exc:
-            logger.exception("Failed to save trip")
+            logger.error("Failed to save trip")
 
             raise HTTPException(
                 503,
@@ -318,10 +301,10 @@ def stream_create_trip_plan(
 
                     if user_id is not None:
                         try:
-                            with get_cursor(commit=True) as cursor:
+                            with get_cursor(commit=True, user_id=user_id) as cursor:
                                 cursor.execute(
                                     """
-                                    INSERT INTO trips
+                                    INSERT INTO public.trips
                                     (
                                         user_id,
                                         username,
@@ -365,7 +348,7 @@ def stream_create_trip_plan(
                                 trip_id = cursor.fetchone()[0]
 
                         except psycopg2.Error as exc:
-                            logger.warning("Failed to save streamed trip to database: %s", exc)
+                            logger.warning("Failed to save streamed trip to database: %s", type(exc).__name__)
 
                     response_data = {
                         "id": trip_id,
@@ -389,7 +372,7 @@ def stream_create_trip_plan(
             yield f"event: error\ndata: {err_data}\n\n"
 
         except Exception as exc:
-            logger.exception("Unexpected error in trip plan stream")
+            logger.error("Unexpected error in trip plan stream")
             err_data = json.dumps({
                 "detail": "The AI service failed. Please try again.",
                 "status_code": 502,
@@ -413,10 +396,8 @@ def stream_create_trip_plan(
 
 @app.get("/weather/{destination}")
 def weather(
-    destination: str,
-    country: str = Query(
-        default=""
-    )
+    destination: Place,
+    country: Country = ""
 ):
 
     return get_weather(
@@ -433,7 +414,7 @@ def weather(
 def get_trips(user_id: str = Depends(require_user)):
 
     try:
-        with get_cursor() as cursor:
+        with get_cursor(user_id=user_id) as cursor:
 
             cursor.execute(
                 """
@@ -448,7 +429,7 @@ def get_trips(user_id: str = Depends(require_user)):
                     interests,
                     plan,
                     created_at
-                FROM trips
+                FROM public.trips
                 WHERE user_id = %s
                 ORDER BY id DESC
                 """,
@@ -458,7 +439,7 @@ def get_trips(user_id: str = Depends(require_user)):
             rows = cursor.fetchall()
 
     except psycopg2.Error as exc:
-        logger.exception("Failed to load trips")
+        logger.error("Failed to load trips")
 
         raise HTTPException(
             503,
@@ -519,16 +500,16 @@ def get_trips(user_id: str = Depends(require_user)):
 
 @app.delete("/trips/{trip_id}")
 def delete_trip(
-    trip_id: int,
+    trip_id: int = Path(ge=1, le=2147483647),
     user_id: str = Depends(require_user),
 ):
 
     try:
-        with get_cursor(commit=True) as cursor:
+        with get_cursor(commit=True, user_id=user_id) as cursor:
 
             cursor.execute(
                 """
-                DELETE FROM trips
+                DELETE FROM public.trips
                 WHERE id = %s AND user_id = %s
                 RETURNING id
                 """,
@@ -538,7 +519,7 @@ def delete_trip(
             deleted = cursor.fetchone()
 
     except psycopg2.Error as exc:
-        logger.exception("Failed to delete trip")
+        logger.error("Failed to delete trip")
 
         raise HTTPException(
             503,

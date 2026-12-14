@@ -150,10 +150,10 @@ export default function AuthBar({
           <input
             type="password"
             required
-            minLength={6}
+            minLength={mode === "signup" ? 12 : 1}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password (min 6 characters)"
+            placeholder={mode === "signup" ? "Password (min 12 characters)" : "Password"}
             className="w-full rounded-lg border border-white/15 bg-slate-950/85 px-3 py-2 text-sm text-white placeholder:text-slate-500 outline-none focus:border-amber-500"
           />
 

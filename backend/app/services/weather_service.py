@@ -199,11 +199,11 @@ def get_weather(
             response.json()
         )
 
-    except requests.RequestException as error:
+    except requests.RequestException:
 
         return {
             "error":
-                f"Weather location search failed: {error}"
+                "Weather location search failed."
         }
 
 
@@ -392,11 +392,11 @@ def get_weather(
             weather_response.json()
         )
 
-    except requests.RequestException as error:
+    except requests.RequestException:
 
         return {
             "error":
-                f"Weather forecast failed: {error}"
+                "Weather forecast failed."
         }
 
 
